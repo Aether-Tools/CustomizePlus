@@ -360,6 +360,16 @@ public unsafe class ModelBone
 
         foreach (var child in GetDescendants())
         {
+            if (child.PartialSkeletonIndex != PartialSkeletonIndex)
+            {
+                if (!includePartials)
+                    continue;
+
+                var childPose = cBase->Skeleton->PartialSkeletons[child.PartialSkeletonIndex].GetHavokPose(Constants.TruePoseIndex);
+                if (childPose == null || childPose->ModelInSync == 0)
+                    continue;
+            }
+
             // Plugin.Logger.Debug($"Propagating to {child.BoneName}...");
             var access = child.GetGameTransformAccess(cBase, PoseType.Model);
             if (access != null)

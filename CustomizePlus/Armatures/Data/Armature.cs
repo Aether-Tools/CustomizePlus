@@ -246,6 +246,7 @@ public unsafe class Armature
     private static unsafe List<List<ModelBone>> ParseBonesFromObject(Armature arm, CharacterBase* cBase)
     {
         List<List<ModelBone>> newPartials = new();
+        Dictionary<string, (int PartialIndex, short BoneIndex)> boneParents = [];
 
         try
         {
@@ -269,11 +270,17 @@ public unsafe class Armature
                         ModelBone newBone = new(arm, boneName, pSkeleIndex, boneIndex);
                         CustomizePlus.Logger.Verbose($"Created new bone: {boneName} on {pSkeleIndex}->{boneIndex} arm: {arm._localId}");
 
-                        if (currentPose->Skeleton->ParentIndices[boneIndex] is short parentIndex
-                            && parentIndex >= 0)
+                        var parentPartial = pSkeleIndex;
+                        var parentIndex = currentPose->Skeleton->ParentIndices[boneIndex];
+
+                        if (parentIndex < 0 && boneParents.TryGetValue(boneName, out var existingParent))
+                            (parentPartial, parentIndex) = existingParent;
+
+                        if (parentIndex >= 0)
                         {
-                            newBone.AddParent(pSkeleIndex, parentIndex);
-                            newPartials[pSkeleIndex][parentIndex].AddChild(pSkeleIndex, boneIndex);
+                            boneParents.TryAdd(boneName, (parentPartial, parentIndex));
+                            newBone.AddParent(parentPartial, parentIndex);
+                            newPartials[parentPartial][parentIndex].AddChild(pSkeleIndex, boneIndex);
                         }
 
                         foreach (var mb in newPartials.SelectMany(x => x))

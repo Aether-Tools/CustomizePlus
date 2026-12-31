@@ -351,37 +351,44 @@ public unsafe class ModelBone
         // Bone parenting
         // Adapted from Anamnesis Studio code shared by Yuki - thank you!
 
-        // Original Parent Bone position after it had its offsets applied
-        var sourcePos = transform->Translation.ToVector3();
-
+        var invInitialRot = Quaternion.Conjugate(initialRot);
+        var basePos = propagateTranslation ? transform->Translation.ToVector3() : initialPos;
         var deltaRot = transform->Rotation.ToQuaternion() / initialRot;
-        var deltaPos = sourcePos - initialPos;
         var deltaScale = childScale / initialScale;
 
         foreach (var child in GetDescendants())
         {
+            if (child.PartialSkeletonIndex != PartialSkeletonIndex)
+            {
+                if (!includePartials)
+                    continue;
+
+                var childPose = cBase->Skeleton->PartialSkeletons[child.PartialSkeletonIndex].GetHavokPose(Constants.TruePoseIndex);
+                if (childPose == null || childPose->ModelInSync == 0)
+                    continue;
+            }
+
             // Plugin.Logger.Debug($"Propagating to {child.BoneName}...");
             var access = child.GetGameTransformAccess(cBase, PoseType.Model);
-            if (access != null)
+            if (access == null)
+                continue;
+
+            var offset = access->Translation.ToVector3() - initialPos;
+
+            if (propagateScale)
             {
-
-                var offset = access->Translation.ToVector3() - sourcePos;
-
-                var matrix = InteropAlloc.GetMatrix(access);
-                if (propagateScale)
-                {
-                    var scaleMatrix = Matrix4x4.CreateScale(deltaScale, Vector3.Zero);
-                    matrix *= scaleMatrix;
-                    offset = Vector3.Transform(offset, scaleMatrix);
-                }
-                if (propagateRotation)
-                {
-                    matrix *= Matrix4x4.CreateFromQuaternion(deltaRot);
-                    offset = Vector3.Transform(offset, deltaRot);
-                }
-                matrix.Translation = deltaPos + sourcePos + offset;
-                InteropAlloc.SetMatrix(access, matrix);
+                // The scale offset is calculated in parent-local space to avoid model-space shear when the parent rotates
+                offset = Vector3.Transform(Vector3.Transform(offset, invInitialRot) * deltaScale, initialRot);
+                access->Scale = (access->Scale.ToVector3() * deltaScale).ToHavokScaling();
             }
+
+            if (propagateRotation)
+            {
+                offset = Vector3.Transform(offset, deltaRot);
+                access->Rotation = Quaternion.Normalize(deltaRot * access->Rotation.ToQuaternion()).ToHavokRotation();
+            }
+
+            access->Translation = (basePos + offset).ToHavokTranslation();
         }
     }
 
